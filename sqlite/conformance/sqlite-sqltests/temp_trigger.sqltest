@@ -181,6 +181,45 @@ expect {
     0
 }
 
+# Unqualified tables in the body of a TEMP trigger on an attached table are
+# looked up in temp, then main, then the attached databases. They must not be
+# taken from the database of the table the trigger is on.
+test temp-trigger-on-attached-table-body-uses-normal-lookup {
+    ATTACH ':memory:' AS aux;
+    CREATE TABLE aux.t (x);
+    CREATE TABLE aux.log (m);
+    CREATE TABLE log (m);
+    CREATE TEMP TABLE tlog (m);
+    CREATE TABLE aux.only_aux (m);
+    CREATE TABLE aux.gone (m);
+    CREATE TABLE gone (m);
+    INSERT INTO aux.gone VALUES ('aux');
+    INSERT INTO gone VALUES ('main');
+    CREATE TEMP TRIGGER attached_body AFTER INSERT ON aux.t BEGIN
+        INSERT INTO log VALUES ('ins');
+        INSERT INTO tlog VALUES (new.x);
+        INSERT INTO only_aux VALUES (new.x);
+        UPDATE log SET m = m || '+u';
+        DELETE FROM gone;
+    END;
+    INSERT INTO aux.t VALUES (1);
+    SELECT (SELECT group_concat(m) FROM aux.log),
+           (SELECT group_concat(m) FROM main.log),
+           (SELECT group_concat(m) FROM temp.tlog),
+           (SELECT group_concat(m) FROM aux.only_aux),
+           (SELECT group_concat(m) FROM aux.gone),
+           (SELECT group_concat(m) FROM main.gone);
+    CREATE TEMP TABLE log (m);
+    INSERT INTO aux.t VALUES (2);
+    SELECT (SELECT group_concat(m) FROM aux.log),
+           (SELECT group_concat(m) FROM main.log),
+           (SELECT group_concat(m) FROM temp.log);
+}
+expect {
+    |ins+u|1|1|aux|
+    |ins+u|ins+u
+}
+
 #  regression: DROP TABLE main.t must not wipe temp triggers
 # that target temp.t. `remove_triggers_for_table` used to key only on
 # the table name, so a temp trigger trying to follow `temp.t` was

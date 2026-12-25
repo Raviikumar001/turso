@@ -82,21 +82,21 @@ impl<'a> TriggerBodyBuilder<'a> {
         let trigger = &key.trigger;
         let namespace = key.namespace;
         // A statement of a trigger in an attached database writes an
-        // unqualified table of that database. A trigger in the main or the
-        // temp database keeps the name unqualified, so that the name finds a
-        // table by the rules of SQLite: first in temp, then in main.
+        // unqualified table of that database. A TEMP trigger, or a trigger in
+        // the main database, keeps the name unqualified, so that the name finds
+        // a table by the rules of SQLite: first in temp, then in main, then in
+        // the attached databases. `namespace` is the database of the table, so
+        // a TEMP trigger on an attached table is told apart by
+        // `trigger.temporary`.
         //
         // FIXME(pg-search-path): this qualifier and the resolver of the body
         // below find a table without a qualifier by the rules of SQLite, for
         // each dialect. PostgreSQL finds such a table by the search path when
         // the trigger runs: a trigger on s.t whose function writes `log`
         // writes public.log with the default search path. A method of the
-        // Dialect trait will decide this. Also, `namespace` is the database
-        // of the table and not of the trigger, so a TEMP trigger on a table
-        // of an attached database qualifies its targets with that database,
-        // where SQLite finds them in temp, then main, then the attached
-        // databases.
-        let database = if namespace == NamespaceRef::root_of(crate::MAIN_DB_ID)
+        // Dialect trait will decide this.
+        let database = if trigger.temporary
+            || namespace == NamespaceRef::root_of(crate::MAIN_DB_ID)
             || namespace == NamespaceRef::root_of(crate::TEMP_DB_ID)
         {
             None
